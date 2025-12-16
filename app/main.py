@@ -14,20 +14,16 @@ import jwt
 from app.database import get_db, DriverLicense, VehicleRegistration
 from app.extractor import extract_and_store_abbyy_response
 
-# ============================================================================
-# CONFIGURATION
-# ============================================================================
-
 MOCK_DATA_DIR = "mock_abbyy_responses"
 
-# JWT Configuration
-SECRET_KEY = "your-secret-key-change-in-production"  # CHANGE THIS!
+# JWT configuration
+SECRET_KEY = "abbyy"
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60
+ACCESS_TOKEN_EXPIRE_MINUTES = 6000
 
-# Hardcoded user for login
+# hardcoded user for login
 VALID_USERNAME = "admin"
-VALID_PASSWORD = "admin123"  # CHANGE THIS!
+VALID_PASSWORD = "admin123"
 
 # Create mock data directory if it doesn't exist
 Path(MOCK_DATA_DIR).mkdir(parents=True, exist_ok=True)
@@ -35,13 +31,8 @@ Path(MOCK_DATA_DIR).mkdir(parents=True, exist_ok=True)
 # Security scheme
 security = HTTPBearer()
 
-
-# ============================================================================
-# PYDANTIC MODELS
-# ============================================================================
-
 class LoginRequest(BaseModel):
-    """Login request model"""
+
     username: str = Field(..., description="Username")
     password: str = Field(..., description="Password")
 
@@ -112,16 +103,7 @@ class VehicleRegistrationResponse(BaseModel):
 # ============================================================================
 
 def create_access_token(data: dict, expires_delta: timedelta = None) -> str:
-    """
-    Create a JWT access token
-    
-    Args:
-        data: Data to encode in token
-        expires_delta: Token expiration time
-        
-    Returns:
-        Encoded JWT token
-    """
+
     to_encode = data.copy()
     
     if expires_delta:
@@ -136,18 +118,7 @@ def create_access_token(data: dict, expires_delta: timedelta = None) -> str:
 
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) -> str:
-    """
-    Verify JWT token from Authorization header
-    
-    Args:
-        credentials: HTTP bearer credentials
-        
-    Returns:
-        Username if token is valid
-        
-    Raises:
-        HTTPException: If token is invalid or expired
-    """
+
     token = credentials.credentials
     
     try:
@@ -177,12 +148,7 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) 
             status_code=401,
             detail=f"Token validation failed: {str(e)}"
         )
-
-
-# ============================================================================
-# FASTAPI APP
-# ============================================================================
-
+    
 app = FastAPI(
     title="ABBYY Mock OCR Service",
     description="Mock ABBYY OCR service with database extraction. "
@@ -192,11 +158,6 @@ app = FastAPI(
     redoc_url="/redoc",
     openapi_url="/openapi.json"
 )
-
-
-# ============================================================================
-# ENDPOINTS
-# ============================================================================
 
 @app.get(
     "/health",
@@ -219,13 +180,7 @@ async def health_check() -> HealthCheckModel:
     summary="Login & Get JWT Token"
 )
 async def login(request: LoginRequest) -> TokenResponse:
-    """
-    Login with username/password to get JWT access token.
-    
-    Default credentials:
-    - username: admin
-    - password: admin123
-    """
+
     if request.username != VALID_USERNAME or request.password != VALID_PASSWORD:
         raise HTTPException(
             status_code=401,

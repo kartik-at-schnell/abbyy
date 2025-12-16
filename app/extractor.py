@@ -3,17 +3,12 @@ from typing import Optional, Dict, Any, List
 from app.database import DriverLicense, VehicleRegistration
 from sqlalchemy.orm import Session
 
-
 def parse_datetime(date_str: str) -> Optional[datetime]:
     if not date_str:
         return None
     try:
-
-        formats = [
-            "%m/%d/%Y %I:%M:%S %p",
-            "%m/%d/%Y",
-            "%Y-%m-%d",
-        ]
+        date_str = str(date_str).strip()
+        formats = ["%m/%d/%Y %I:%M:%S %p", "%m/%d/%Y", "%Y-%m-%d"]
         for fmt in formats:
             try:
                 return datetime.strptime(date_str.split()[0], "%m/%d/%Y")
@@ -23,50 +18,44 @@ def parse_datetime(date_str: str) -> Optional[datetime]:
     except:
         return None
 
-
 def get_field_value(fields: List[Dict], field_name: str) -> Optional[str]:
-
     for field in fields:
         if field.get("Name") == field_name:
             value = field.get("Value", "").strip()
             return value if value else None
     return None
 
-
-def extract_driver_license_from_abbyy(
-    batch_id: int,
-    document_id: int,
-    abbyy_json: Dict[str, Any]
-) -> Optional[DriverLicense]:
-
-    
+def extract_driver_license_from_abbyy(batch_id: int, document_id: int, abbyy_json: Dict[str, Any]) -> Optional[DriverLicense]:
     try:
-
         documents = abbyy_json.get("Documents", [])
-        dl_doc = None
         
+        dl_doc = None
         for doc in documents:
-            if doc.get("Name") == "DriverLicense_LeadSheet":
+            doc_name = doc.get("Name", "").strip()
+            if "DriverLicense_LeadSheet" in doc_name or doc_name == "DriverLicense_LeadSheet":
                 dl_doc = doc
                 break
         
         if not dl_doc:
-            print("DriverLicense_LeadSheet document not found")
             return None
-
+        
         sections = dl_doc.get("Sections", [])
         if not sections:
-            print("No sections found in DL document")
             return None
         
         fields = sections[0].get("Fields", [])
-
+        
+        tn_dl_val = get_field_value(fields, "TN_DL")
+        fn_dl_val = get_field_value(fields, "FN_DL")
+        
+        if not tn_dl_val or not fn_dl_val:
+            return None
+        
         dl = DriverLicense(
             batch_id=str(batch_id),
             document_id=str(document_id),
-
-            tn_dl=get_field_value(fields, "TN_DL"),
-            fn_dl=get_field_value(fields, "FN_DL"),
+            tn_dl=tn_dl_val,
+            fn_dl=fn_dl_val,
             agency=get_field_value(fields, "Agency"),
             transcribed_last_name=get_field_value(fields, "TLN"),
             transcribed_first_name=get_field_value(fields, "TFN"),
@@ -77,45 +66,38 @@ def extract_driver_license_from_abbyy(
             contact=get_field_value(fields, "Contact"),
             tracking_number=get_field_value(fields, "TrackingNo"),
         )
-        
-        print(f"Extracted DL: {dl.first_first_name} {dl.first_last_name}")
         return dl
-    
     except Exception as e:
-        print(f"Error extracting driver license: {str(e)}")
         return None
 
-def extract_vehicle_registration_from_abbyy(
-    batch_id: int,
-    document_id: int,
-    abbyy_json: Dict[str, Any]
-) -> Optional[VehicleRegistration]:
-    
+def extract_vehicle_registration_from_abbyy(batch_id: int, document_id: int, abbyy_json: Dict[str, Any]) -> Optional[VehicleRegistration]:
     try:
-        # Find VehicleRegistration_MasterRecord document
         documents = abbyy_json.get("Documents", [])
-        veh_doc = None
         
+        veh_doc = None
         for doc in documents:
-            if doc.get("Name") == "VehicleRegistration_MasterRecord":
+            doc_name = doc.get("Name", "").strip()
+            if "VehicleRegistration_MasterRecord" in doc_name or doc_name == "VehicleRegistration_MasterRecord":
                 veh_doc = doc
                 break
         
         if not veh_doc:
-            print("VehicleRegistration_MasterRecord document not found")
             return None
-
+        
         sections = veh_doc.get("Sections", [])
         if not sections:
-            print("No sections found in vehicle document")
             return None
         
         fields = sections[0].get("Fields", [])
-
+        
+        vin_val = get_field_value(fields, "Vehicle_Identification_Number")
+        if not vin_val:
+            return None
+        
         vehicle = VehicleRegistration(
             batch_id=str(batch_id),
             document_id=str(document_id),
-            vin=get_field_value(fields, "Vehicle_Identification_Number"),
+            vin=vin_val,
             license_plate=get_field_value(fields, "Lic_Number"),
             make=get_field_value(fields, "Make"),
             year_model=get_field_value(fields, "Yr_Mdl"),
@@ -135,12 +117,8 @@ def extract_vehicle_registration_from_abbyy(
             amount_paid=get_field_value(fields, "Amount_Paid"),
             lien_holder=get_field_value(fields, "Lien_Holder"),
         )
-        
-        print(f"Extracted Vehicle: {vehicle.make} ({vehicle.year_model}) - VIN: {vehicle.vin}")
         return vehicle
-    
     except Exception as e:
-        print(f"Error extracting vehicle registration: {str(e)}")
         return None
 
 def save_driver_license(db: Session, dl: DriverLicense) -> DriverLicense:
@@ -149,20 +127,13 @@ def save_driver_license(db: Session, dl: DriverLicense) -> DriverLicense:
     db.refresh(dl)
     return dl
 
-
 def save_vehicle_registration(db: Session, vehicle: VehicleRegistration) -> VehicleRegistration:
     db.add(vehicle)
     db.commit()
     db.refresh(vehicle)
     return vehicle
 
-
-def extract_and_store_abbyy_response(
-    db: Session,
-    batch_id: int,
-    abbyy_json: Dict[str, Any]
-) -> Dict[str, Any]:
-
+def extract_and_store_abbyy_response(db: Session, batch_id: int, abbyy_json: Dict[str, Any]) -> Dict[str, Any]:
     results = {
         "batch_id": batch_id,
         "driver_licenses": [],
@@ -174,10 +145,10 @@ def extract_and_store_abbyy_response(
     
     for doc in documents:
         doc_id = doc.get("DocumentId")
-        doc_name = doc.get("Name")
+        doc_name = doc.get("Name", "").strip()
         
         try:
-            if doc_name == "DriverLicense_LeadSheet":
+            if "DriverLicense_LeadSheet" in doc_name:
                 dl = extract_driver_license_from_abbyy(batch_id, doc_id, abbyy_json)
                 if dl:
                     saved_dl = save_driver_license(db, dl)
@@ -188,7 +159,7 @@ def extract_and_store_abbyy_response(
                         "expiration": saved_dl.expiration_date.isoformat() if saved_dl.expiration_date else None
                     })
             
-            elif doc_name == "VehicleRegistration_MasterRecord":
+            elif "VehicleRegistration_MasterRecord" in doc_name:
                 vehicle = extract_vehicle_registration_from_abbyy(batch_id, doc_id, abbyy_json)
                 if vehicle:
                     saved_vehicle = save_vehicle_registration(db, vehicle)
@@ -199,7 +170,6 @@ def extract_and_store_abbyy_response(
                         "plate": saved_vehicle.license_plate,
                         "expiration": saved_vehicle.expiration_date.isoformat() if saved_vehicle.expiration_date else None
                     })
-        
         except Exception as e:
             results["errors"].append({
                 "document_id": doc_id,
